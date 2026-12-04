@@ -52,3 +52,18 @@ JPEG/PNG/WebP до **4 MiB**, до 24 миллионов пикселей; не�
 - [Sharp: входные изображения и ограничение пикселей](https://sharp.pixelplumbing.com/api-constructor/), [перекодирование и метаданные](https://sharp.pixelplumbing.com/api-output/).
 - [NestJS: multipart FileInterceptor и лимиты](https://docs.nestjs.com/techniques/file-upload).
 - [Netlify: лимит binary payload около 4.5 MB](https://docs.netlify.com/build/functions/configuration/) — лимит приложения 4 MiB выбран с запасом для такого маршрута проксирования, не обещая загрузку 5 MiB через серверную функцию.
+
+
+## Рабочая проверка — 04.12.2026
+
+По выводу владельца PM2 работает из `/home/wortkarten/apps/german-vocab-backend`.
+Команда tar архивирует весь backend, исключая зависимости, сборки, git и логи;
+`storage/word-images` не исключён. Nginx прошёл `nginx -t`, показанные лимиты
+50m/20m достаточны. Владелец обновил и включил backend, загрузил изображение
+под ADMIN; увеличение работает.
+
+Восстановление парной внешней копии остановилось на `image_verification`.
+Python VPS — 3.8.10; несовместимый вызов pathlib заменён, добавлены безопасные
+причины сбоя и регрессионные проверки. [Порядок повторной проверки](drive-restore-check.md#проверка-изображений-и-python-38--04122026).
+Восстановление настоящего файла, оставшиеся проверки USER/мобильной тренировки
+и журнала ещё не приняты. Изображения не считать полностью закрытым этапом.

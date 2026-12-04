@@ -103,7 +103,7 @@ async function runRestore(config,{run=execute,checkOnly=false,notify=()=>{}}={})
     if(!['t','f'].includes(hasImages))throw Error('restore_image_schema_invalid');
     let imageFilesVerified=0;
     if(hasImages==='t'){
-      step='image_verification';
+      step='image_verification';notify(step);
       const references=docker('exec',container,'psql','--host','/var/run/postgresql','--username','postgres','--dbname','wortkarten_restore','-X','-qAt','--set','ON_ERROR_STOP=1','--command',`SELECT COALESCE(json_agg(json_build_object('key',"storageKey",'bytes',bytes,'sha256',sha256)),'[]'::json) FROM public.word_images`);
       imageFilesVerified=json(call('python3',[path.resolve(__dirname,'../deploy/backup/verify-image-files.py'),path.join(directory,'project-restored')],{input:references})).imageFilesVerified;
       if(!Number.isSafeInteger(imageFilesVerified)||imageFilesVerified<0)throw Error('restore_images_invalid');
