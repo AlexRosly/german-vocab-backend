@@ -1,0 +1,51 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),{createHash}=require('node:crypto');
+const {parseArgs,requireVps,loadBundle,decision,preview,applyItems}=require('../scripts/import-word-images.cjs');
+const source=path.resolve(__dirname,'../assets/noun-image-pilot-20261204'),approved=JSON.parse(fs.readFileSync(source+'/manifest.json','utf8'));
+const hash=b=>createHash('sha256').update(b).digest('hex');
+function fixture(){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'wk-image-pilot-'));fs.mkdirSync(dir+'/images');for(const item of approved.items)fs.copyFileSync(path.join(source,item.file),path.join(dir,item.file));let manifest=structuredClone(approved);return{dir,manifest,save(){const raw=Buffer.from(JSON.stringify(manifest));fs.writeFileSync(dir+'/manifest.json',raw);return hash(raw)},close(){assert.equal(path.dirname(fs.realpathSync(dir)),fs.realpathSync(os.tmpdir()));assert(path.basename(dir).startsWith('wk-image-pilot-'));fs.rmSync(dir,{recursive:true})}}}
+test('only explicit pilot and administrator email are accepted; apply defaults off',()=>{
+ assert.deepEqual(parseArgs(['--pilot','--admin-email','admin@example.test']).apply,false);
+ assert.equal(parseArgs(['--pilot','--apply','--admin-email','admin@example.test']).apply,true);
+ for(const args of [[],['--pilot'],['--pilot','--pilot','--admin-email','a@b.c'],['--pilot','--apply','--apply','--admin-email','a@b.c'],['--pilot','--admin-email','no email'],['--file','anything']])assert.throws(()=>parseArgs(args));
+});
+test('apply cannot target local Windows files, root or an unrelated project while preview can',()=>{
+ requireVps(false);assert.throws(()=>requireVps(true,source,'win32',1004,source),/run_apply_as_wortkarten_on_vps/);
+ assert.throws(()=>requireVps(true,source,'linux',0,source));assert.throws(()=>requireVps(true,source,'linux',1004,source));
+});
+test('approved inventory contains exactly 20 verified files and no existing-image replacements',()=>{
+ const rows=loadBundle(source);assert.equal(rows.length,20);assert.equal(new Set(rows.map(x=>x.wordId)).size,20);
+ assert.equal(rows.reduce((n,x)=>n+x.buffer.length,0),558286);assert(rows.every(x=>x.replaceExisting===false&&x.expectedExistingImage===null));
+});
+test('tampered manifest and file bytes or missing files stop before any importer callback',()=>{
+ const f=fixture();try{const expected=f.save();assert.throws(()=>loadBundle(f.dir,'0'.repeat(64)),/manifest_checksum/);
+ const target=path.join(f.dir,f.manifest.items[0].file),bytes=fs.readFileSync(target);bytes[0]^=1;fs.writeFileSync(target,bytes);assert.throws(()=>loadBundle(f.dir,expected),/image_checksum/);
+ fs.writeFileSync(target,bytes.subarray(1));assert.throws(()=>loadBundle(f.dir,expected),/image_size/);
+ fs.unlinkSync(target);assert.throws(()=>loadBundle(f.dir,expected));
+ }finally{f.close()}
+});
+test('unapproved, oversized, duplicate and traversal inventory entries are refused',()=>{
+ for(const change of [m=>m.status='pending',m=>m.items.pop(),m=>m.items[1].wordId=m.items[0].wordId,m=>m.items[1].file=m.items[0].file,m=>m.items[0].file='../escape.webp',m=>m.items[0].file='images/../escape.webp',m=>m.items[0].replaceExisting=true,m=>m.items[0].expectedExistingImage='revision',m=>m.items[0].bytes=999999,m=>m.items[0].wordFingerprint='bad']){
+  const f=fixture();try{change(f.manifest);const expected=f.save();assert.throws(()=>loadBundle(f.dir,expected));}finally{f.close()}
+ }
+});
+function database(){const items=approved.items.slice(0,3).map(item=>({...item,buffer:Buffer.from('test')}));const words=new Map(items.map(item=>[item.wordId,{...item,id:item.wordId,publicationStatus:'PUBLISHED',grammaticalNumber:'singular',verbForms:[],image:null}]));const db={word:{findUnique:async({where})=>words.get(where.id)||null,findMany:async()=>[...words.values()]}};return{items,words,db,fingerprint:w=>w.wordFingerprint};}
+test('preview distinguishes changed meanings/categories/publication and preserves any existing image',async()=>{
+ const f=database();const first=f.words.get(f.items[0].wordId);first.image={sha256:'old'};
+ f.words.get(f.items[1].wordId).wordFingerprint='different';
+ const plan=await preview(f.db,f.items,f.fingerprint);assert.deepEqual(plan.map(x=>x.status),['existing_preserved','word_changed','ready']);
+ for(const changed of [{publicationStatus:'PENDING_REVIEW'},{article:'none'},{verbForms:[{}]},{grammaticalNumber:'not_applicable'}])assert.equal(decision({...first,...changed},f.items[0],f.fingerprint),'word_changed');
+ assert.equal(decision(null,f.items[0],f.fingerprint),'word_changed');
+});
+test('apply uses create-only revisions and fingerprint guards; repeating it does not save again',async()=>{
+ const f=database(),calls=[];const service={save:async(user,id,revision,file,fingerprint)=>{calls.push({user,id,revision,fingerprint});assert.equal(revision,null);assert.equal(file.mimetype,'image/webp');f.words.get(id).image={sha256:'saved'};return {image:{revision:'saved-'+id}};}};
+ const actor={id:'owner-admin',role:'ADMIN'};assert((await applyItems(f.db,service,actor,f.items,f.fingerprint)).every(x=>x.status==='added'));
+ assert((await applyItems(f.db,service,actor,f.items,f.fingerprint)).every(x=>x.status==='existing_preserved'));assert.equal(calls.length,3);assert.equal(calls[0].fingerprint,f.items[0].wordFingerprint);assert.deepEqual(calls[0].user,actor);
+});
+test('a concurrent edit/image conflict is preserved, and other valid pilot rows can continue',async()=>{
+ const f=database();let calls=0;const service={save:async()=>{if(calls++===0)throw {getStatus:()=>409};return{image:{revision:'new'}};}};
+ const rows=await applyItems(f.db,service,{},f.items,f.fingerprint);assert.equal(rows[0].status,'conflict_preserved');assert.equal(rows.filter(x=>x.status==='added').length,2);
+});
+test('unknown save failure stops the batch, preserves completed rows and emits no raw exception',async()=>{
+ const f=database();let calls=0;const service={save:async(_u,id)=>{if(calls++===1)throw Error('DATABASE_URL_PRIVATE_SENTINEL');f.words.get(id).image={};return{image:{revision:'new'}};}};
+ const rows=await applyItems(f.db,service,{},f.items,f.fingerprint);assert.deepEqual(rows.map(x=>x.status),['added','failed']);assert(!JSON.stringify(rows).includes('PRIVATE_SENTINEL'));assert.equal(calls,2);assert(f.words.get(f.items[0].wordId).image);
+});
