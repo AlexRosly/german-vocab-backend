@@ -1,30 +1,32 @@
 #!/usr/bin/env node
-// Approved, create-only pilot. Run on the VPS where WordImageStore keeps its files.
+// Pinned create-only image bundles. Run on the VPS where WordImageStore keeps its files.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {createHash,randomUUID}=require('node:crypto');
 const ROOT=path.resolve(__dirname,'..');
 const HOST='ep-billowing-boat-b9g661nk-pooler.c-7.eu-central-1.aws.neon.tech';
 const PILOT_SHA='cd438cf971c2ba0da6fbef10bd7000b6292a7ff4525e5f41b1645b63e00dc8f4';
+const PILOT={directory:'noun-image-pilot-20261204',sha:PILOT_SHA,count:20,status:'approved_by_owner_2026-12-04',prefix:'pilot-20261204'};
+const BATCH_50={directory:'noun-images-batch-50-20261211',sha:'dcfc27cc324a0db5e4ba6f34d7221e24ab0a8d06366ad701f2d50318fabbd69a',count:50,status:'owner_requested_2026-12-11',prefix:'batch-50-20261211'};
 const SELECT={id:true,german:true,article:true,grammaticalNumber:true,publicationStatus:true,translations:{select:{language:true,text:true}},verbForms:{select:{id:true}},image:{select:{sha256:true}}};
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 function parseArgs(argv){
  const o={apply:false};
  for(let i=0;i<argv.length;i++){
-  const flag=argv[i];if(flag==='--pilot'||flag==='--apply'){if(o[flag])throw Error('invalid_arguments');o[flag]=true;if(flag==='--apply')o.apply=true;}
+  const flag=argv[i];if(flag==='--pilot'||flag==='--batch-50'||flag==='--apply'){if(o[flag])throw Error('invalid_arguments');o[flag]=true;if(flag==='--apply')o.apply=true;}
   else if(flag==='--admin-email'&&!o.email&&argv[i+1])o.email=argv[++i];else throw Error('invalid_arguments');
  }
- if(!o['--pilot']||typeof o.email!=='string'||o.email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(o.email))throw Error('invalid_arguments');
+ if(Boolean(o['--pilot'])===Boolean(o['--batch-50'])||typeof o.email!=='string'||o.email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(o.email))throw Error('invalid_arguments');
  return o;
 }
 function requireVps(apply,root=ROOT,platform=process.platform,uid=process.getuid?.(),cwd=process.cwd()){
  if(!apply)return;
  if(platform!=='linux'||uid===undefined||uid===0||fs.realpathSync(root)!=='/home/wortkarten/apps/german-vocab-backend'||fs.realpathSync(cwd)!==fs.realpathSync(root)||fs.statSync(root).uid!==uid)throw Error('run_apply_as_wortkarten_on_vps');
 }
-function loadBundle(directory,expectedSha=PILOT_SHA){
+function loadBundle(directory,expectedSha=PILOT_SHA,expectedCount=20,expectedStatus='approved_by_owner_2026-12-04'){
  const root=fs.realpathSync(directory),manifestPath=path.join(root,'manifest.json');
  if(fs.lstatSync(directory).isSymbolicLink()||fs.lstatSync(manifestPath).isSymbolicLink())throw Error('unsafe_bundle');
  const bytes=fs.readFileSync(manifestPath);if(bytes.length>200000||digest(bytes)!==expectedSha)throw Error('manifest_checksum_mismatch');
- const manifest=JSON.parse(bytes);if(manifest.version!==1||manifest.status!=='approved_by_owner_2026-12-04'||!Array.isArray(manifest.items)||manifest.items.length!==20)throw Error('unapproved_pilot');
+ const manifest=JSON.parse(bytes);if(manifest.version!==1||manifest.status!==expectedStatus||!Array.isArray(manifest.items)||manifest.items.length!==expectedCount)throw Error('unapproved_pilot');
  const ids=new Set(),names=new Set();
  const items=manifest.items.map(item=>{
   if(!item||typeof item.wordId!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,190}$/.test(item.wordId)||ids.has(item.wordId)||typeof item.file!=='string'||!/^images\/[0-9]{2}-[a-z-]+\.webp$/.test(item.file)||names.has(item.file)||item.replaceExisting!==false||item.expectedExistingImage!==null||!Number.isInteger(item.bytes)||item.bytes<1||item.bytes>98304||!/^[a-f0-9]{64}$/.test(item.sha256)||!/^[a-f0-9]{64}$/.test(item.wordFingerprint))throw Error('invalid_pilot_item');
@@ -72,7 +74,9 @@ function privateReportDirectory(){
 }
 async function main(argv=process.argv.slice(2)){
  const options=parseArgs(argv);requireVps(options.apply);
- const items=loadBundle(path.join(ROOT,'assets/noun-image-pilot-20261204'));
+ const bundle=options['--batch-50']?BATCH_50:PILOT;
+ const items=loadBundle(path.join(ROOT,'assets',bundle.directory),bundle.sha,bundle.count,bundle.status);
+ const identity=options['--batch-50']?{batch:bundle.prefix,batchSha256:bundle.sha}:{pilotSha256:bundle.sha};
  let url;try{url=new URL(process.env.DATABASE_URL)}catch{throw Error('database_configuration_invalid')}
  if(!['postgres:','postgresql:'].includes(url.protocol)||url.hostname!==HOST||url.pathname!=='/neondb'||(url.searchParams.get('schema')||'public')!=='public')throw Error('unexpected_database');
  const {wordImageFingerprint}=require('../dist/words/image-import-guard');
@@ -86,14 +90,14 @@ async function main(argv=process.argv.slice(2)){
    if(!user||user.role!=='ADMIN'||user.archivedAt)throw Error('active_admin_required');
    return {user,plan:await preview(tx,items,wordImageFingerprint)};
   },{isolationLevel:'RepeatableRead',timeout:30000});
-  if(!options.apply){const report={applied:false,productionWritten:false,pilotSha256:PILOT_SHA,ready:inspected.plan.filter(x=>x.status==='ready').length,items:inspected.plan};console.log(JSON.stringify(report,null,2));return report;}
+  if(!options.apply){const report={applied:false,productionWritten:false,...identity,ready:inspected.plan.filter(x=>x.status==='ready').length,items:inspected.plan};console.log(JSON.stringify(report,null,2));return report;}
   if(process.env.WORD_IMAGES_ENABLED!=='true')throw Error('word_images_disabled');
   const {WordImageStore,encodeWordImage}=require('../dist/words/word-image-store');
   const {WordAccessService}=require('../dist/words/word-access.service');const {auditActor}=require('../dist/audit/audit-context');
   // Decode every input before the first DB/file write; do not partly import a corrupt bundle.
   for(const item of items)await encodeWordImage({buffer:item.buffer,size:item.buffer.length,mimetype:'image/webp'});
-  const directory=privateReportDirectory(),reportPath=path.join(directory,'pilot-20261204-'+randomUUID()+'.json');
-  const report={applied:true,pilotSha256:PILOT_SHA,total:items.length,added:0,preserved:0,failed:0,notAttempted:items.length,items:[],completed:false};
+  const directory=privateReportDirectory(),reportPath=path.join(directory,bundle.prefix+'-'+randomUUID()+'.json');
+  const report={applied:true,...identity,total:items.length,added:0,preserved:0,failed:0,notAttempted:items.length,items:[],completed:false};
   const persist=()=>fs.writeFileSync(reportPath,JSON.stringify(report,null,2),{mode:0o600});persist();
   const service=new WordImagesService(db,new WordAccessService(db),new WordImageStore());
   await auditActor.run({id:inspected.user.id,role:'ADMIN'},()=>applyItems(db,service,inspected.user,items,wordImageFingerprint,result=>{
@@ -108,5 +112,5 @@ module.exports={parseArgs,requireVps,loadBundle,decision,preview,applyItems,main
 if(require.main===module)main().catch(error=>{
  const allowed=['invalid_arguments','run_apply_as_wortkarten_on_vps','unsafe_bundle','manifest_checksum_mismatch','unapproved_pilot','invalid_pilot_item','unsafe_bundle_file','image_size_mismatch','image_checksum_mismatch','database_configuration_invalid','unexpected_database','build_current_backend_first','active_admin_required','word_images_disabled','unsafe_report_directory'];
  const reason=allowed.includes(error.message)?error.message:error.code==='MODULE_NOT_FOUND'?'build_current_backend_first':'configuration_or_import_failed';
- console.error('Image pilot import stopped: '+reason+'. No raw database errors or credentials are printed.');process.exitCode=1;
+ console.error('Image import stopped: '+reason+'. No raw database errors or credentials are printed.');process.exitCode=1;
 });

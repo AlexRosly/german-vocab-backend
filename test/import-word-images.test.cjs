@@ -3,7 +3,7 @@ const {parseArgs,requireVps,loadBundle,decision,preview,applyItems}=require('../
 const source=path.resolve(__dirname,'../assets/noun-image-pilot-20261204'),approved=JSON.parse(fs.readFileSync(source+'/manifest.json','utf8'));
 const hash=b=>createHash('sha256').update(b).digest('hex');
 function fixture(){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'wk-image-pilot-'));fs.mkdirSync(dir+'/images');for(const item of approved.items)fs.copyFileSync(path.join(source,item.file),path.join(dir,item.file));let manifest=structuredClone(approved);return{dir,manifest,save(){const raw=Buffer.from(JSON.stringify(manifest));fs.writeFileSync(dir+'/manifest.json',raw);return hash(raw)},close(){assert.equal(path.dirname(fs.realpathSync(dir)),fs.realpathSync(os.tmpdir()));assert(path.basename(dir).startsWith('wk-image-pilot-'));fs.rmSync(dir,{recursive:true})}}}
-test('only explicit pilot and administrator email are accepted; apply defaults off',()=>{
+test('only an explicit pinned bundle and administrator email are accepted; apply defaults off',()=>{
  assert.deepEqual(parseArgs(['--pilot','--admin-email','admin@example.test']).apply,false);
  assert.equal(parseArgs(['--pilot','--apply','--admin-email','admin@example.test']).apply,true);
  for(const args of [[],['--pilot'],['--pilot','--pilot','--admin-email','a@b.c'],['--pilot','--apply','--apply','--admin-email','a@b.c'],['--pilot','--admin-email','no email'],['--file','anything']])assert.throws(()=>parseArgs(args));
@@ -48,4 +48,40 @@ test('a concurrent edit/image conflict is preserved, and other valid pilot rows 
 test('unknown save failure stops the batch, preserves completed rows and emits no raw exception',async()=>{
  const f=database();let calls=0;const service={save:async(_u,id)=>{if(calls++===1)throw Error('DATABASE_URL_PRIVATE_SENTINEL');f.words.get(id).image={};return{image:{revision:'new'}};}};
  const rows=await applyItems(f.db,service,{},f.items,f.fingerprint);assert.deepEqual(rows.map(x=>x.status),['added','failed']);assert(!JSON.stringify(rows).includes('PRIVATE_SENTINEL'));assert.equal(calls,2);assert(f.words.get(f.items[0].wordId).image);
+});
+
+
+test('batch 50 requires its own selector and refuses mixed or arbitrary bundles',()=>{
+ assert.equal(parseArgs(['--batch-50','--admin-email','admin@example.test']).apply,false);
+ assert.equal(parseArgs(['--batch-50','--apply','--admin-email','admin@example.test']).apply,true);
+ for(const args of [
+  ['--pilot','--batch-50','--admin-email','admin@example.test'],
+  ['--batch-50','--batch-50','--admin-email','admin@example.test'],
+  ['--batch-50','--bundle','arbitrary','--admin-email','admin@example.test'],
+ ])assert.throws(()=>parseArgs(args),/invalid_arguments/);
+});
+
+test('batch 50 validates every file, rejects pilot policy and guards all 50 create-only saves',async()=>{
+ const root=path.resolve(__dirname,'../assets/noun-images-batch-50-20261211');
+ const raw=fs.readFileSync(root+'/manifest.json'),sha=hash(raw);
+ assert.throws(()=>loadBundle(root,sha));
+ assert.throws(()=>loadBundle(root,sha,49,'owner_requested_2026-12-11'));
+ const items=loadBundle(root,sha,50,'owner_requested_2026-12-11');
+ assert.equal(items.length,50);assert.equal(new Set(items.map(x=>x.wordId)).size,50);
+ const words=new Map(items.map(item=>[item.wordId,{...item,id:item.wordId,publicationStatus:'PUBLISHED',grammaticalNumber:'singular',verbForms:[],image:null}]));
+ const db={word:{findUnique:async({where})=>words.get(where.id)||null,findMany:async()=>[...words.values()]}};
+ words.get(items[1].wordId).image={sha256:'owner-image'};
+ words.get(items[2].wordId).wordFingerprint='meaning-changed';
+ let calls=0;
+ const service={save:async(_user,id,revision,file,fingerprint)=>{
+  assert.equal(revision,null);assert.equal(file.mimetype,'image/webp');
+  assert.equal(fingerprint,words.get(id).wordFingerprint);
+  words.get(id).image={sha256:'created'};calls++;return{image:{revision:'new'}};
+ }};
+ const rows=await applyItems(db,service,{role:'ADMIN'},items,w=>w.wordFingerprint);
+ assert.equal(rows.filter(x=>x.status==='added').length,48);
+ assert.equal(rows[1].status,'existing_preserved');assert.equal(rows[2].status,'word_changed');
+ assert.equal(calls,48);
+ const repeated=await applyItems(db,service,{role:'ADMIN'},items,w=>w.wordFingerprint);
+ assert(!repeated.some(x=>x.status==='added'));assert.equal(calls,48);
 });
