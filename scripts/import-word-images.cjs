@@ -9,7 +9,8 @@ const PILOT={directory:'noun-image-pilot-20261204',sha:PILOT_SHA,count:20,status
 const BATCH_50={directory:'noun-images-batch-50-20261211',sha:'dcfc27cc324a0db5e4ba6f34d7221e24ab0a8d06366ad701f2d50318fabbd69a',count:50,status:'owner_requested_2026-12-11',prefix:'batch-50-20261211'};
 const BATCH_20261212={directory:'noun-images-batch-50-20261212',sha:'a02de901716c8ebb6c4f957ea25ad6a75f074123376ad9fb94110bf78e04c876',count:50,status:'owner_requested_2026-12-12',prefix:'batch-50-20261212'};
 const BATCH_20261212B={directory:'noun-images-batch-50-20261212b',sha:'a6795f893cb333c4669de507e86bb7433593920cb8e81c0b47fea682af65c0b8',count:50,status:'owner_requested_2026-12-12',prefix:'batch-50-20261212b'};
-const BUNDLES={'--pilot':PILOT,'--batch-50':BATCH_50,'--batch-20261212':BATCH_20261212,'--batch-20261212-b':BATCH_20261212B};
+const BATCH_20261212C={directory:'noun-images-batch-50-20261212c',sha:'421a1b87e63196e214d1dc8ca6a8ab92376dfba11249460c123f3625772fc6db',count:50,status:'owner_requested_2026-12-12',prefix:'batch-50-20261212c'};
+const BUNDLES={'--pilot':PILOT,'--batch-50':BATCH_50,'--batch-20261212':BATCH_20261212,'--batch-20261212-b':BATCH_20261212B,'--batch-20261212-c':BATCH_20261212C};
 const SELECT={id:true,german:true,article:true,grammaticalNumber:true,publicationStatus:true,translations:{select:{language:true,text:true}},verbForms:{select:{id:true}},image:{select:{sha256:true}}};
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 function parseArgs(argv){
