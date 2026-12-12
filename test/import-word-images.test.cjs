@@ -85,3 +85,26 @@ test('batch 50 validates every file, rejects pilot policy and guards all 50 crea
  const repeated=await applyItems(db,service,{role:'ADMIN'},items,w=>w.wordFingerprint);
  assert(!repeated.some(x=>x.status==='added'));assert.equal(calls,48);
 });
+
+
+test('December 12 batch is explicit, read-only by default and mutually exclusive with all older bundles',()=>{
+ assert.equal(parseArgs(['--batch-20261212','--admin-email','admin@example.test']).apply,false);
+ assert.equal(parseArgs(['--batch-20261212','--apply','--admin-email','admin@example.test']).apply,true);
+ for(const other of ['--pilot','--batch-50','--batch-20261212'])
+  assert.throws(()=>parseArgs(['--batch-20261212',other,'--admin-email','admin@example.test']));
+ assert.throws(()=>parseArgs(['--batch-unknown','--admin-email','admin@example.test']));
+});
+
+test('next 50 files are valid and do not reuse any earlier illustrated word ID or content',()=>{
+ const nextRoot=path.resolve(__dirname,'../assets/noun-images-batch-50-20261212');
+ const oldRoot=path.resolve(__dirname,'../assets/noun-images-batch-50-20261211');
+ const nextRaw=fs.readFileSync(nextRoot+'/manifest.json'),next=JSON.parse(nextRaw);
+ const old=JSON.parse(fs.readFileSync(oldRoot+'/manifest.json'));
+ const previous=[...approved.items,...old.items],ids=new Set(previous.map(x=>x.wordId)),hashes=new Set(previous.map(x=>x.sha256));
+ const rows=loadBundle(nextRoot,hash(nextRaw),50,'owner_requested_2026-12-12');
+ assert.equal(rows.length,50);assert.equal(new Set(rows.map(x=>x.wordId)).size,50);
+ assert.equal(new Set(rows.map(x=>x.sha256)).size,50);
+ assert(rows.every(x=>!ids.has(x.wordId)&&!hashes.has(x.sha256)));
+ assert.throws(()=>loadBundle(nextRoot,hash(nextRaw),50,'owner_requested_2026-12-11'));
+ assert(next.items.every(x=>x.prompt&&x.originalSha256&&x.status==='generated_visually_reviewed'));
+});

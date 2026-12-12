@@ -4,3 +4,5 @@ assets/noun-image-pilot-20261204/manifest.json text eol=lf
 
 # Keep the requested batch manifest checksum stable across checkouts.
 assets/noun-images-batch-50-20261211/manifest.json text eol=lf
+
+assets/noun-images-batch-50-20261212/manifest.json text eol=lf

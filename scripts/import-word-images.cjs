@@ -7,15 +7,17 @@ const HOST='ep-billowing-boat-b9g661nk-pooler.c-7.eu-central-1.aws.neon.tech';
 const PILOT_SHA='cd438cf971c2ba0da6fbef10bd7000b6292a7ff4525e5f41b1645b63e00dc8f4';
 const PILOT={directory:'noun-image-pilot-20261204',sha:PILOT_SHA,count:20,status:'approved_by_owner_2026-12-04',prefix:'pilot-20261204'};
 const BATCH_50={directory:'noun-images-batch-50-20261211',sha:'dcfc27cc324a0db5e4ba6f34d7221e24ab0a8d06366ad701f2d50318fabbd69a',count:50,status:'owner_requested_2026-12-11',prefix:'batch-50-20261211'};
+const BATCH_20261212={directory:'noun-images-batch-50-20261212',sha:'a02de901716c8ebb6c4f957ea25ad6a75f074123376ad9fb94110bf78e04c876',count:50,status:'owner_requested_2026-12-12',prefix:'batch-50-20261212'};
+const BUNDLES={'--pilot':PILOT,'--batch-50':BATCH_50,'--batch-20261212':BATCH_20261212};
 const SELECT={id:true,german:true,article:true,grammaticalNumber:true,publicationStatus:true,translations:{select:{language:true,text:true}},verbForms:{select:{id:true}},image:{select:{sha256:true}}};
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 function parseArgs(argv){
  const o={apply:false};
  for(let i=0;i<argv.length;i++){
-  const flag=argv[i];if(flag==='--pilot'||flag==='--batch-50'||flag==='--apply'){if(o[flag])throw Error('invalid_arguments');o[flag]=true;if(flag==='--apply')o.apply=true;}
+  const flag=argv[i];if(Object.hasOwn(BUNDLES,flag)||flag==='--apply'){if(o[flag])throw Error('invalid_arguments');o[flag]=true;if(flag==='--apply')o.apply=true;}
   else if(flag==='--admin-email'&&!o.email&&argv[i+1])o.email=argv[++i];else throw Error('invalid_arguments');
  }
- if(Boolean(o['--pilot'])===Boolean(o['--batch-50'])||typeof o.email!=='string'||o.email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(o.email))throw Error('invalid_arguments');
+ if(Object.keys(BUNDLES).filter(flag=>o[flag]).length!==1||typeof o.email!=='string'||o.email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(o.email))throw Error('invalid_arguments');
  return o;
 }
 function requireVps(apply,root=ROOT,platform=process.platform,uid=process.getuid?.(),cwd=process.cwd()){
@@ -74,9 +76,9 @@ function privateReportDirectory(){
 }
 async function main(argv=process.argv.slice(2)){
  const options=parseArgs(argv);requireVps(options.apply);
- const bundle=options['--batch-50']?BATCH_50:PILOT;
+ const bundle=BUNDLES[Object.keys(BUNDLES).find(flag=>options[flag])];
  const items=loadBundle(path.join(ROOT,'assets',bundle.directory),bundle.sha,bundle.count,bundle.status);
- const identity=options['--batch-50']?{batch:bundle.prefix,batchSha256:bundle.sha}:{pilotSha256:bundle.sha};
+ const identity=options['--pilot']?{pilotSha256:bundle.sha}:{batch:bundle.prefix,batchSha256:bundle.sha};
  let url;try{url=new URL(process.env.DATABASE_URL)}catch{throw Error('database_configuration_invalid')}
  if(!['postgres:','postgresql:'].includes(url.protocol)||url.hostname!==HOST||url.pathname!=='/neondb'||(url.searchParams.get('schema')||'public')!=='public')throw Error('unexpected_database');
  const {wordImageFingerprint}=require('../dist/words/image-import-guard');
