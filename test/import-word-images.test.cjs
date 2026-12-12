@@ -108,3 +108,23 @@ test('next 50 files are valid and do not reuse any earlier illustrated word ID o
  assert.throws(()=>loadBundle(nextRoot,hash(nextRaw),50,'owner_requested_2026-12-11'));
  assert(next.items.every(x=>x.prompt&&x.originalSha256&&x.status==='generated_visually_reviewed'));
 });
+
+
+test('December 12 B batch has one explicit selector, defaults read-only and refuses all mixed selections',()=>{
+ assert.equal(parseArgs(['--batch-20261212-b','--admin-email','admin@example.test']).apply,false);
+ assert.equal(parseArgs(['--batch-20261212-b','--apply','--admin-email','admin@example.test']).apply,true);
+ for(const other of ['--pilot','--batch-50','--batch-20261212','--batch-20261212-b'])
+  assert.throws(()=>parseArgs(['--batch-20261212-b',other,'--admin-email','admin@example.test']));
+});
+
+test('December 12 B files are unique and do not reuse any earlier illustrated word or file',()=>{
+ const nextRoot=path.resolve(__dirname,'../assets/noun-images-batch-50-20261212b');
+ const nextRaw=fs.readFileSync(nextRoot+'/manifest.json');
+ const previous=[...approved.items,...['noun-images-batch-50-20261211','noun-images-batch-50-20261212'].flatMap(name=>JSON.parse(fs.readFileSync(path.resolve(__dirname,'../assets',name,'manifest.json'))).items)];
+ const ids=new Set(previous.map(x=>x.wordId)),hashes=new Set(previous.map(x=>x.sha256));
+ const rows=loadBundle(nextRoot,hash(nextRaw),50,'owner_requested_2026-12-12');
+ assert.equal(rows.length,50);assert.equal(new Set(rows.map(x=>x.wordId)).size,50);
+ assert.equal(new Set(rows.map(x=>x.sha256)).size,50);
+ assert(rows.every(x=>!ids.has(x.wordId)&&!hashes.has(x.sha256)&&x.replaceExisting===false));
+ assert.throws(()=>loadBundle(nextRoot,hash(nextRaw),49,'owner_requested_2026-12-12'));
+});
