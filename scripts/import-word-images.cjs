@@ -13,7 +13,8 @@ const BATCH_20261212C={directory:'noun-images-batch-50-20261212c',sha:'421a1b87e
 const BATCH_20261213={directory:'noun-images-batch-50-20261213',sha:'0b3a414d979e984b46ee0e03bf0284dd72272a59baaefc7627bdc7702df05016',count:50,status:'owner_requested_2026-12-13',prefix:'batch-50-20261213'};
 const BATCH_20261215={directory:'noun-images-batch-50-20261215',sha:'11c07d18a631383a725370d53abe7c4c3065fe5366932ebff8d65ffffe73b813',count:50,status:'owner_requested_2026-12-15',prefix:'batch-50-20261215'};
 const BATCH_20261216={directory:'noun-images-batch-50-20261216',sha:'7c92c0243668e3bf68813a73c5e1e55792f556fa5a2ff0cf11207743d10b4737',count:50,status:'owner_requested_2026-12-16',prefix:'batch-50-20261216'};
-const BUNDLES={'--pilot':PILOT,'--batch-50':BATCH_50,'--batch-20261212':BATCH_20261212,'--batch-20261212-b':BATCH_20261212B,'--batch-20261212-c':BATCH_20261212C,'--batch-20261213':BATCH_20261213,'--batch-20261215':BATCH_20261215,'--batch-20261216':BATCH_20261216};
+const BATCH_20261216B={directory:'noun-images-batch-50-20261216b',sha:'4ddc6b9410b19b814fe9150ece8d77435e4ebd0988344bcc9310dec14476579f',count:50,status:'owner_requested_2026-12-16',prefix:'batch-50-20261216b'};
+const BUNDLES={'--pilot':PILOT,'--batch-50':BATCH_50,'--batch-20261212':BATCH_20261212,'--batch-20261212-b':BATCH_20261212B,'--batch-20261212-c':BATCH_20261212C,'--batch-20261213':BATCH_20261213,'--batch-20261215':BATCH_20261215,'--batch-20261216':BATCH_20261216,'--batch-20261216-b':BATCH_20261216B};
 const SELECT={id:true,german:true,article:true,grammaticalNumber:true,publicationStatus:true,translations:{select:{language:true,text:true}},verbForms:{select:{id:true}},image:{select:{sha256:true}}};
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 function parseArgs(argv){
